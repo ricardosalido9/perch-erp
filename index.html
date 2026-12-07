@@ -1118,7 +1118,7 @@
     <div class="nav-title">Áreas</div>
     <nav id="navMenu"></nav>
     <div class="nav-foot">
-      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.07-586</div>
+      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.07-587</div>
       <button type="button" id="logoutSide">
         <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Cerrar Sesión</span>
@@ -10505,6 +10505,29 @@
           inp.value = '';
           var liga = (out && out.liga) || (out && out.url) || nombre;
           var monto = (document.getElementById('arcMonto') || {}).value;
+          // El archivo se guardó, pero la carpeta en la que el equipo venía
+          // guardando a mano está en un Drive personal y el panel no la puede
+          // usar. Se dice ahora, con su link: si no, el expediente queda
+          // partido y nadie se entera hasta que a alguien le falte un papel.
+          if (out && (out.huerfanas || []).length) {
+            // Las dos carpetas se suelen llamar IGUAL, así que nombrarlas no
+            // distingue nada: lo que las separa es el link y dónde vive cada una.
+            var varias = out.huerfanas.length > 1;
+            avisoFijo('<b>Ojo: la carpeta de ' + esc(arcFolio) + ' estaba en un Drive ' +
+              'personal.</b> Tu archivo quedó a salvo en una carpeta nueva, en la unidad ' +
+              'compartida de Pērch: ' +
+              '<a href="' + esc(out.carpeta || '') + '" target="_blank" rel="noopener">' +
+              'abrir la nueva</a>. ' +
+              (varias ? 'Las viejas (' : 'La vieja (') +
+              out.huerfanas.map(function (h, i) {
+                return '<a href="' + esc(h.liga) + '" target="_blank" rel="noopener">' +
+                  (varias ? 'abrir la ' + (i + 1) : 'abrirla') + '</a>';
+              }).join(' · ') +
+              (varias ? ') siguen' : ') sigue') + ' en el Drive de una persona y el panel ' +
+              'no puede escribir ahí. Mueve ' + (varias ? 'sus' : 'sus') + ' archivos a la ' +
+              'nueva y ' + (varias ? 'bórralas' : 'bórrala') + ', para que el expediente ' +
+              'quede en un solo lugar.');
+          }
           // Si es un comprobante y ya hay monto, se aprovecha el viaje. Si no,
           // el archivo queda subido y el cobro se registra abajo cuando quieran:
           // ya no es un paso obligado del mismo botón.
@@ -22323,7 +22346,7 @@
     ? '⌘⇧R' : 'Ctrl+Shift+R';
   fetch('/api/erp?action=version&t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); }).then(function (v) {
-    var mia = '2026.12.07-586';
+    var mia = '2026.12.07-587';
     // Se guarda para poder decirla dentro de los avisos de error: casi todos los
     // "no funciona" se resuelven sabiendo qué versión está corriendo.
     state.version = (v && v.version) ? v.version : mia;
