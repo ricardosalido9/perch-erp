@@ -1118,7 +1118,7 @@
     <div class="nav-title">Áreas</div>
     <nav id="navMenu"></nav>
     <div class="nav-foot">
-      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.02-585</div>
+      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.07-586</div>
       <button type="button" id="logoutSide">
         <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Cerrar Sesión</span>
@@ -10092,6 +10092,25 @@
   }
   function pintarArchivos(d) {
     var h = '';
+    // El link de CxC apunta al expediente de OTRO folio. Va hasta arriba y en
+    // rojo: es un error de la hoja, no del panel, y hasta que se corrija el
+    // siguiente que abra este pedido se va a topar con lo mismo.
+    if (d.linkMalPuesto) {
+      h += '<div class="aviso-caja" style="border-color:var(--danger);margin-bottom:12px">' +
+        '<b>El link de CxC de ' + esc(arcFolio) + ' apunta a otro pedido.</b> ' +
+        'La columna <b>Link</b>' +
+        (d.linkMalPuesto.fila ? ' (renglón ' + esc(String(d.linkMalPuesto.fila)) + ')' : '') +
+        ' lleva a la carpeta <b>' + esc(d.linkMalPuesto.nombre || '') + '</b>, que es de ' +
+        esc(d.linkMalPuesto.folio || 'otro folio') + '. El panel <b>no la está usando</b>: ' +
+        'los archivos de ' + esc(arcFolio) + ' van a su propia carpeta.' +
+        '<div class="s" style="margin-top:6px;color:var(--slate)">Para arreglarlo, borra esa ' +
+        'celda de la columna <b>Link</b> en CxC. Vacía, el panel busca la carpeta por el ' +
+        'folio y, si no existe, la crea y anota el link bueno. Pasa cuando se reacomodan ' +
+        'renglones de la hoja arrastrándolos: los folios se mueven y la columna Link se ' +
+        'queda donde estaba.' +
+        (d.linkMalPuesto.liga ? ' <a href="' + esc(d.linkMalPuesto.liga) + '" target="_blank" ' +
+          'rel="noopener">Ver a cuál apunta</a>' : '') + '</div></div>';
+    }
     if (d.carpeta) {
       h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;' +
         'margin-bottom:12px"><div class="s" style="color:var(--slate)">Carpeta <b>' +
@@ -22304,7 +22323,7 @@
     ? '⌘⇧R' : 'Ctrl+Shift+R';
   fetch('/api/erp?action=version&t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); }).then(function (v) {
-    var mia = '2026.12.02-585';
+    var mia = '2026.12.07-586';
     // Se guarda para poder decirla dentro de los avisos de error: casi todos los
     // "no funciona" se resuelven sabiendo qué versión está corriendo.
     state.version = (v && v.version) ? v.version : mia;
