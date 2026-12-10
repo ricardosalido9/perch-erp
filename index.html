@@ -1118,7 +1118,7 @@
     <div class="nav-title">Áreas</div>
     <nav id="navMenu"></nav>
     <div class="nav-foot">
-      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.07-587</div>
+      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.09-588</div>
       <button type="button" id="logoutSide">
         <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Cerrar Sesión</span>
@@ -9637,6 +9637,8 @@
       var suyas = delAnio.filter(function (f) { return f.vendedor === q; });
       var tot = suyas.reduce(function (a, f) { return a + f.total; }, 0);
       var totVentas = suyas.reduce(function (a, f) { return a + f.base; }, 0);
+      // ¿Esta persona cobra sobre lo cobrado o sobre la venta? Lo dice el cálculo.
+      var cobrada = suyas.some(function (f) { return f.pagaSobre === 'cobrado'; });
       // Los bonos del trimestre no están en los renglones del mes: se suman aquí
       // para que el total de arriba sea lo que de verdad se le paga en el año.
       (d.resumenes || []).forEach(function (t) {
@@ -9649,8 +9651,18 @@
         '<div class="s" style="color:var(--slate)">' + formatMoney(totVentas) +
         ' de ventas en ' + comAnio + ' (sin IVA) · <b style="color:var(--accent)">' + formatMoney(tot) +
         '</b> de comisión</div></div>' +
+        // Cuando la regla paga sobre lo cobrado hay DOS cifras y no da igual
+        // cuál es cuál: la venta fija el escalón y el cobro fija el pago.
+        // Enseñar solo "Ventas (base)" junto a un porcentaje hacía que la
+        // comisión pareciera mal multiplicada.
+        (cobrada
+          ? '<div class="s" style="color:var(--muted);margin:-4px 0 10px">' +
+            'El <b>escalón</b> lo fija la venta cerrada del mes; la <b>comisión</b> se ' +
+            'calcula sobre lo que de verdad se cobró en ese mes, sin IVA.</div>'
+          : '') +
         '<table class="mini-table"><thead><tr>' +
         '<th>Periodo</th><th style="text-align:right">Ventas (base)</th>' +
+        (cobrada ? '<th style="text-align:right">Cobrado</th>' : '') +
         '<th style="text-align:right">%</th><th style="text-align:right">Comisión</th>' +
         (hayBono ? '<th style="text-align:right">Bono</th>' : '') +
         '<th style="text-align:right">Total</th>' +
@@ -9663,6 +9675,11 @@
           (f.siguiente ? '<div class="s" style="color:var(--muted)">faltan ' +
             formatMoney(f.siguiente.falta) + ' para el ' + f.siguiente.pct + '%</div>' : '') +
           '</td>' +
+          (cobrada
+            ? '<td style="text-align:right">' + formatMoney(f.cobrado || 0) +
+              '<div class="s" style="color:var(--muted)">' + (f.nCobros || 0) + ' ' +
+              ((f.nCobros === 1) ? 'cobro' : 'cobros') + '</div></td>'
+            : '') +
           '<td style="text-align:right">' + f.pct + '%</td>' +
           '<td style="text-align:right">' + formatMoney(f.comision) +
           (f.comisionTopada
@@ -12223,6 +12240,14 @@
     mostrarAlta(false);
     api('cxc-cotejo', { token: state.token }).then(function (d) {
       var t = d.totales || {};
+      // Si el lado del banco no se pudo leer, TODO lo de acá sale como "por
+      // perseguir" y parece que el dinero no entró. Es lo que vio Pau el 9 de
+      // diciembre: $2,849,560.85 y 72 cobros, con el banco en cero. Se dice.
+      if (d.bancoOk === false) {
+        avisoFijo('<b>El lado del banco no se pudo leer, así que nada puede cuadrar.</b> ' +
+          esc(d.bancoMotivo || '') + ' Mientras tanto, los cobros de abajo salen todos ' +
+          'como “sin banco”: eso no quiere decir que el dinero no haya entrado.');
+      }
       var box = document.getElementById('summary');
       box.style.display = 'flex';
       box.innerHTML =
@@ -14836,6 +14861,26 @@
     var ops = V.length;
     var ticket = ops ? venta / ops : 0;
     var margen = venta ? (util / venta) : 0;
+
+    // La utilidad solo se enseña si se puede sostener.
+    //
+    // 9 dic. Pau: *"la Utilidad de los muebles es la misma que el monto
+    // vendido"*. La causa está en la hoja (ver el comentario de `sinCostoDe` en
+    // dashboard.js: la celda AF2 trae el IMPORTRANGE de los costos y está en
+    // #REF!). El servidor ya manda `util: null` en los renglones sin costo, así
+    // que sumarlos daría la utilidad de los pocos que sí lo tienen, presentada
+    // como si fuera la del periodo completo — que engaña igual que el 97%.
+    //
+    // Val, el mismo día: *"en blanco, con el aviso"*. Si lo que no tiene costo
+    // pesa más del 5% de la venta que se está viendo, la tarjeta no enseña
+    // número y dice cuánto falta. Debajo de ese 5% se enseña, marcada como
+    // aproximada, que es el mismo criterio del tablero de la venta.
+    var scVista = { n: 0, venta: 0 };
+    (V || []).forEach(function (l) {
+      if (l && l.sc) { scVista.n++; scVista.venta += (l.venta || 0); }
+    });
+    var scPct = venta ? (scVista.venta / venta) : 0;
+    var utilFiable = !scVista.n || scPct <= 0.05;
     var ventaP = suma(Vp, 'venta'), utilP = suma(Vp, 'util'), uniP = suma(Vp, 'u');
     // Lo bruto y el descuento, para poder mostrar cuánto se está regalando
     var brutaTotal = suma(V, 'bruta'), descTotal = suma(V, 'desc');
@@ -14878,11 +14923,29 @@
         (cmpOn ? variacionHTML(unidades, uniP) : '') + '</div>' +
       '<div class="kpi"><div class="k">Ticket promedio</div><div class="v" title="' + esc(formatMoney(ticket)) + '">' +
         esc(fmtMoneyShort(ticket)) + '</div></div>' +
-      '<div class="kpi"><div class="k">Utilidad</div><div class="v" title="' + esc(formatMoney(util)) + '">' +
-        esc(fmtMoneyShort(util)) + '</div>' + (cmpOn ? variacionHTML(util, utilP) : '') +
-        (metasOn ? cumplimientoHTML(util, metaU) : '') + '</div>' +
-      '<div class="kpi"><div class="k">% Utilidad</div><div class="v">' + (margen * 100).toFixed(1) + '%</div></div>' +
-      '</div></div>';
+      (utilFiable
+        ? '<div class="kpi"><div class="k">Utilidad</div><div class="v" title="' + esc(formatMoney(util)) + '">' +
+            esc(fmtMoneyShort(util)) + '</div>' + (cmpOn ? variacionHTML(util, utilP) : '') +
+            (scVista.n ? '<div class="s">aproximada · ' + fmtNum(scVista.n) +
+                         ' sin costo</div>' : '') +
+            (metasOn ? cumplimientoHTML(util, metaU) : '') + '</div>' +
+          '<div class="kpi"><div class="k">% Utilidad</div><div class="v">' +
+            (margen * 100).toFixed(1) + '%</div></div>'
+        : '<div class="kpi"><div class="k">Utilidad</div><div class="v">—</div>' +
+            '<div class="s">faltan ' + fmtNum(scVista.n) + ' de ' + fmtNum(ops) +
+            ' renglones sin costo</div></div>' +
+          '<div class="kpi"><div class="k">% Utilidad</div><div class="v">—</div>' +
+            '<div class="s">' + esc(fmtMoneyShort(scVista.venta)) + ' de venta sin costo</div></div>') +
+      '</div></div>' +
+      (utilFiable ? '' :
+        '<div class="aviso-dash" style="margin:10px 0 0;padding:11px 13px;border-radius:6px;' +
+        'background:var(--amber-bg,#fdf4e3);border-left:3px solid var(--amber);font-size:13px">' +
+        '<b>La utilidad no se puede calcular todavía.</b> ' + fmtNum(scVista.n) +
+        ' de ' + fmtNum(ops) + ' renglones no tienen costo capturado (' +
+        esc(formatMoney(scVista.venta)) + ' de venta). No es un error del panel: en ' +
+        '<i>Registros de Venta 2026</i> las tres columnas de costo las trae un solo ' +
+        'IMPORTRANGE en la celda <b>AF2</b>, y está en <b>#REF!</b>. Al repararla, esta ' +
+        'tarjeta se llena sola.</div>');
 
     // --- Cumplimiento de metas por mes ---
     if (metasOn) {
@@ -22346,7 +22409,7 @@
     ? '⌘⇧R' : 'Ctrl+Shift+R';
   fetch('/api/erp?action=version&t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); }).then(function (v) {
-    var mia = '2026.12.07-587';
+    var mia = '2026.12.09-588';
     // Se guarda para poder decirla dentro de los avisos de error: casi todos los
     // "no funciona" se resuelven sabiendo qué versión está corriendo.
     state.version = (v && v.version) ? v.version : mia;
