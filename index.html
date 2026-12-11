@@ -1118,7 +1118,7 @@
     <div class="nav-title">Áreas</div>
     <nav id="navMenu"></nav>
     <div class="nav-foot">
-      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.09-588</div>
+      <div style="font-size:10px;color:var(--muted);letter-spacing:1px;padding:0 12px 8px">VERSIÓN 2026.12.11-589</div>
       <button type="button" id="logoutSide">
         <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         <span>Cerrar Sesión</span>
@@ -1307,6 +1307,15 @@
         <div id="fisResumen" style="background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;font-size:14px"></div>
         <button type="button" id="fisLeerCsf" class="grow" style="margin-bottom:14px">
           Traer de la constancia del expediente</button>
+        <!-- 11 dic. Un pedido recién hecho todavía no tiene carpeta: nace con el
+             primer archivo que se sube. Así que el botón de arriba siempre iba a
+             fallar la primera vez, aunque la persona tuviera la constancia en la
+             mano. Aquí la elige y se lee igual, sin pasar por Drive. -->
+        <div id="fisDesdeArchivo" style="display:none;margin-bottom:14px">
+          <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:4px">
+            O elige aquí la constancia y la leo, sin tener que subirla antes:</label>
+          <input type="file" id="fisArchivo" accept="application/pdf,.pdf">
+        </div>
         <div id="fisNota" style="font-size:12px;color:var(--muted);margin-bottom:14px"></div>
         <div class="form-grid">
           <div class="fld" style="grid-column:1/-1">
@@ -22134,45 +22143,92 @@
   }
   function cerrarFiscal() {
     document.getElementById('fisModal').classList.remove('on');
+    // El selector de constancia se vuelve a esconder: cada pedido empieza limpio
+    var caja = document.getElementById('fisDesdeArchivo');
+    if (caja) caja.style.display = 'none';
+    var inpCsf = document.getElementById('fisArchivo');
+    if (inpCsf) inpCsf.value = '';
     fiscalDe = null;
   }
+  // Lo que se sacó de una constancia se pone igual venga de donde venga: de la
+  // carpeta del pedido o del archivo que la persona acaba de elegir.
+  function ponerDatosCsf(d, deDonde) {
+    var nota = document.getElementById('fisNota');
+    var puso = [];
+    var pon = function (id, v) {
+      if (!v) return;
+      document.getElementById(id).value = v; puso.push(v);
+    };
+    pon('fisRazon', d['Razón Social']);
+    pon('fisRfc', d['RFC']);
+    pon('fisRegimen', d['Régimen fiscal']);
+    if (d['Tipo de Persona']) document.getElementById('fisTipo').value = d['Tipo de Persona'];
+    // Una persona puede tener varios regímenes. Se ofrecen todos y se avisa:
+    // cuál va en la factura lo sabe quien factura, no el panel.
+    var regs = d['Regímenes'] || [];
+    var dl = document.getElementById('dl-regimenes');
+    if (dl) dl.innerHTML = regs.map(function (r) {
+      return '<option value="' + esc(r) + '">'; }).join('');
+    nota.style.color = puso.length ? 'var(--success)' : 'var(--amber)';
+    nota.innerHTML = puso.length
+      ? 'Leído de <b>' + esc(deDonde || 'la constancia') + '</b>. Revísalo y guarda. ' +
+        'El uso de CFDI no viene ahí: ese lo pones tú.' +
+        (regs.length > 1
+          ? '<div style="color:var(--amber);margin-top:4px">Tiene <b>' + regs.length +
+            ' regímenes</b>: ' + esc(regs.join(' · ')) + '. Está puesto el de actividad ' +
+            'empresarial; si va otro, elígelo en el campo.</div>'
+          : '')
+      : 'La constancia se abrió pero no se pudo sacar nada en claro.';
+  }
+  // 11 dic. La carpeta de un pedido nuevo NO existe hasta que se sube el primer
+  // archivo. Este botón iba a Drive y contestaba "la carpeta está vacía", con la
+  // constancia en la mano de quien preguntaba. Pasó con la D8-26 el 10 de
+  // diciembre: Camila la subió, leyó ese mensaje y entendió que no la había
+  // dejado subir. Cuando no hay nada en la carpeta, se le ofrece elegir el
+  // archivo aquí mismo.
+  function ofrecerCsfDeArchivo() {
+    var caja = document.getElementById('fisDesdeArchivo');
+    if (caja) caja.style.display = '';
+  }
   function leerCsfDelExpediente() {
-    if (!fiscalDe || !fiscalDe.folio) return;
+    if (!fiscalDe || !fiscalDe.folio) { ofrecerCsfDeArchivo(); return; }
     var nota = document.getElementById('fisNota');
     nota.style.color = 'var(--muted)';
     nota.textContent = 'Buscando la constancia en la carpeta de ' + fiscalDe.folio + '…';
     api('csf', { token: state.token, folio: fiscalDe.folio }).then(function (o) {
-      if (!o.ok || !o.datos) { nota.style.color = 'var(--amber)';
-        nota.textContent = o.motivo || 'La constancia no se pudo leer.'; return; }
-      var d = o.datos;
-      var puso = [];
-      var pon = function (id, v) {
-        if (!v) return;
-        document.getElementById(id).value = v; puso.push(v);
-      };
-      pon('fisRazon', d['Razón Social']);
-      pon('fisRfc', d['RFC']);
-      pon('fisRegimen', d['Régimen fiscal']);
-      if (d['Tipo de Persona']) document.getElementById('fisTipo').value = d['Tipo de Persona'];
-      // Una persona puede tener varios regímenes. Se ofrecen todos y se avisa:
-      // cuál va en la factura lo sabe quien factura, no el panel.
-      var regs = d['Regímenes'] || [];
-      var dl = document.getElementById('dl-regimenes');
-      if (dl) dl.innerHTML = regs.map(function (r) {
-        return '<option value="' + esc(r) + '">'; }).join('');
-      nota.style.color = puso.length ? 'var(--success)' : 'var(--amber)';
-      nota.innerHTML = puso.length
-        ? 'Leído de <b>' + esc(o.archivo || 'la constancia') + '</b>. Revísalo y guarda. ' +
-          'El uso de CFDI no viene ahí: ese lo pones tú.' +
-          (regs.length > 1
-            ? '<div style="color:var(--amber);margin-top:4px">Tiene <b>' + regs.length +
-              ' regímenes</b>: ' + esc(regs.join(' · ')) + '. Está puesto el de actividad ' +
-              'empresarial; si va otro, elígelo en el campo.</div>'
-            : '')
-        : 'La constancia se abrió pero no se pudo sacar nada en claro.';
+      if (!o.ok || !o.datos) {
+        nota.style.color = 'var(--amber)';
+        nota.textContent = o.motivo || 'La constancia no se pudo leer.';
+        ofrecerCsfDeArchivo();
+        return;
+      }
+      ponerDatosCsf(o.datos, o.archivo);
     }).catch(function (e) {
       nota.style.color = 'var(--amber)';
       nota.textContent = (e && e.message) || 'No se encontró la constancia en la carpeta.';
+      ofrecerCsfDeArchivo();
+    });
+  }
+  // La constancia que se acaba de elegir, leída sin pasar por Drive.
+  function leerCsfDeArchivo() {
+    var inp = document.getElementById('fisArchivo');
+    var file = inp && inp.files && inp.files[0];
+    if (!file) return;
+    var nota = document.getElementById('fisNota');
+    nota.style.color = 'var(--muted)';
+    nota.textContent = 'Leyendo ' + file.name + '…';
+    leerArchivo(file).then(function (b64) {
+      return api('csf', { token: state.token, data: b64 });
+    }).then(function (o) {
+      if (!o.ok || !o.datos) {
+        nota.style.color = 'var(--amber)';
+        nota.textContent = o.motivo || 'Ese PDF no se pudo leer como constancia.';
+        return;
+      }
+      ponerDatosCsf(o.datos, file.name);
+    }).catch(function (e) {
+      nota.style.color = 'var(--amber)';
+      nota.textContent = (e && e.message) || 'No se pudo leer el archivo.';
     });
   }
   function guardarFiscal() {
@@ -22409,7 +22465,7 @@
     ? '⌘⇧R' : 'Ctrl+Shift+R';
   fetch('/api/erp?action=version&t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); }).then(function (v) {
-    var mia = '2026.12.09-588';
+    var mia = '2026.12.11-589';
     // Se guarda para poder decirla dentro de los avisos de error: casi todos los
     // "no funciona" se resuelven sabiendo qué versión está corriendo.
     state.version = (v && v.version) ? v.version : mia;
@@ -22538,6 +22594,10 @@
   document.getElementById('fisCancel').addEventListener('click', cerrarFiscal);
   document.getElementById('fisSave').addEventListener('click', guardarFiscal);
   document.getElementById('fisLeerCsf').addEventListener('click', leerCsfDelExpediente);
+  (function () {
+    var fa = document.getElementById('fisArchivo');
+    if (fa) fa.addEventListener('change', leerCsfDeArchivo);
+  })();
   document.getElementById('facQuiere').addEventListener('change', function () {
     var si = (this.value === 'Si');
     document.getElementById('facFiscal').style.display = si ? 'grid' : 'none';
